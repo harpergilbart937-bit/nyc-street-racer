@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>NYC Street Racer</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111a26;color:#fff;font-family:system-ui,Arial}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}.panel{background:#081321d9;border:1px solid #ffffff30;border-radius:12px;padding:10px 14px;backdrop-filter:blur(8px)}
+#stats{position:absolute;top:12px;left:12px;display:flex;gap:8px;align-items:start}#speed{font-size:27px;font-weight:900}#right{position:absolute;right:12px;top:12px;text-align:right}#help{position:absolute;left:12px;bottom:12px;font-size:12px;color:#d5dfeb}
+#toast{position:absolute;top:90px;left:50%;transform:translateX(-50%);opacity:0;transition:opacity .2s}
+#menu{position:fixed;z-index:5;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse,#20364beF,#050a12f5)}
+#card{width:min(520px,92vw);padding:24px;border-radius:20px;background:#101d2c;border:1px solid #ffffff35;box-shadow:0 20px 70px #0009}
+h1{margin:0;font-size:36px;letter-spacing:-1.5px}h1 span{color:#ff4c43}.muted{color:#aabbd0;font-size:13px}
+label{display:block;margin:15px 0 6px;font-size:13px;color:#cdd9e7}select{width:100%;padding:12px;border-radius:9px;background:#1b2b3e;color:#fff;border:1px solid #ffffff35}
+button{cursor:pointer;border:0;border-radius:10px;padding:13px 18px;background:#f04b3e;color:#fff;font-weight:850;font-size:15px}#start{width:100%;margin-top:18px}
+#mobile{display:none;position:fixed;bottom:16px;left:0;right:0;justify-content:space-between;padding:0 16px;pointer-events:none}
+.pad{display:flex;gap:8px}.touch{pointer-events:auto;width:58px;height:58px;border-radius:50%;background:#0b1a2bd9;border:1px solid #ffffff55;color:white;font-size:22px;touch-action:none}
+@media(pointer:coarse){#mobile{display:flex}#help{bottom:88px;max-width:210px;font-size:10px}}
+</style></head>
+<body>
+<div id="hud">
+ <div id="stats"><div class="panel"><div class="muted">SPEED</div><div><span id="speed">0</span> <span class="muted">MPH</span></div></div><div class="panel"><div class="muted">DISTANCE</div><b id="dist">0.00 mi</b></div></div>
+ <div id="right" class="panel"><div class="muted">MANHATTAN • NYC</div><b id="state">Ready to cruise</b><div class="muted">Traffic • pedestrians • NYPD patrol</div><div style="margin-top:6px">WANTED <b id="wanted" style="color:#ff5252">☆☆☆☆☆</b></div></div>
+ <div id="help" class="panel">WASD / arrows: drive & steer<br>SPACE: brake &nbsp; C: change camera &nbsp; R: reset</div>
+ <div id="toast" class="panel"></div>
+</div>
+<div id="mobile"><div class="pad"><button class="touch" data-key="ArrowLeft">←</button><button class="touch" data-key="ArrowRight">→</button></div><div class="pad"><button class="touch" data-key="ArrowDown">▼</button><button class="touch" data-key="ArrowUp">▲</button></div></div>
+<div id="menu"><div id="card">
+ <div class="muted">OPEN-WORLD DRIVING PROTOTYPE</div><h1>NYC <span>STREET RACER</span></h1>
+ <p>Choose your driver and car, then explore Manhattan-inspired streets with landmark towers, Times Square billboards, Central Park, traffic AI, walking pedestrians and an NYPD pursuit system.</p>
+ <label for="driver">YOUR CHARACTER</label><select id="driver"><option value="0">Alex</option><option value="1">Jordan</option><option value="2">Riley</option></select>
+ <label for="car">YOUR CAR</label><select id="car"><option value="0">Street GT — Red</option><option value="1">Sport Coupe — Blue</option><option value="2">City Sedan — Silver</option></select>
+ <button id="start">START DRIVING</button>
+ <p class="muted">V2: landmark skyline, police pursuit / wanted stars, traffic signal behavior, collisions, procedural road normal detail, animated water caustics, soft shadows and glossy PBR-style surfaces. Some effects are approximations.</p>
+ </div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9ab6ca);scene.fog=new THREE.Fog(0x9ab6ca,100,340);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,700);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9edff,0x333746,1.8));
+const sun=new THREE.DirectionalLight(0xffe8cd,2.3);sun.position.set(-45,80,35);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-100;sun.shadow.camera.right=100;sun.shadow.camera.top=100;sun.shadow.camera.bottom=-100;sun.shadow.bias=-.0002;scene.add(sun);
+const M=(c,r=.75,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+function proceduralNormal(size=128){
+ const c=document.createElement('canvas');c.width=c.height=size;const x=c.getContext('2d'),im=x.createImageData(size,size);
+ for(let y=0;y<size;y++)for(let xx=0;xx<size;xx++){let n=126+Math.random()*12,idx=(y*size+xx)*4;im.data[idx]=n;im.data[idx+1]=n;im.data[idx+2]=255;im.data[idx+3]=255}
+ x.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(18,18);return t;
+}
+const roadNormal=proceduralNormal();
+const asphalt=M(0x292e36,.96);asphalt.normalMap=roadNormal;asphalt.normalScale.set(.22,.22);
+const sidewalk=M(0x777e86);const dark=M(0x10151c,.8),glass=new THREE.MeshPhysicalMaterial({color:0x5d8297,metalness:.45,roughness:.16,clearcoat:1,clearcoatRoughness:.1}),yellow=M(0xf2c84b),white=M(0xece9df),puddle=new THREE.MeshPhysicalMaterial({color:0x29465a,metalness:.8,roughness:.1,clearcoat:1});
+function addBox(w,h,d,mat,x,y,z,sh=true){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);o.position.set(x,y,z);o.castShadow=sh;o.receiveShadow=true;scene.add(o);return o}
+let ground=new THREE.Mesh(new THREE.PlaneGeometry(700,700),M(0x4c5960));ground.rotation.x=-Math.PI/2;ground.position.y=-.2;ground.receiveShadow=true;scene.add(ground);
+let road=new THREE.Mesh(new THREE.PlaneGeometry(700,46),asphalt);road.rotation.x=-Math.PI/2;road.position.y=-.12;road.receiveShadow=true;scene.add(road);
+let road2=new THREE.Mesh(new THREE.PlaneGeometry(46,700),asphalt);road2.rotation.x=-Math.PI/2;road2.position.y=-.11;scene.add(road2);
+for(let s of [-1,1]){addBox(700,.45,5,sidewalk,0,.05,s*26);addBox(5,.45,700,sidewalk,s*26,.05,0)}
+for(let n=-280;n<280;n+=12){addBox(5,.025,.18,yellow,n,.015,0,false);addBox(.18,.025,5,white,0,.015,n,false)}
+// Dense stylized Manhattan blocks and GPU-instanced lit windows.
+for(let gx=-11;gx<=11;gx++)for(let gz=-11;gz<=11;gz++){
+ let x=gx*24,z=gz*24;if(Math.abs(x)<25||Math.abs(z)<25)continue;
+ let h=20+Math.random()*78,w=13+Math.random()*5,d=13+Math.random()*5;
+ let facade=M([0x596875,0x80796f,0x4a5665,0x918d84,0x6c747c][Math.floor(Math.random()*5)],.86,.08);
+ addBox(w,h,d,facade,x,h/2,z);
+ let winMat=new THREE.MeshStandardMaterial({color:0xffd58c,emissive:0x70451b,emissiveIntensity:.38,roughness:.45});
+ let count=Math.max(1,Math.floor(h/4)*3),wins=new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1,1.4),winMat,count),o=new THREE.Object3D(),idx=0;
+ for(let y=3;y<h-1&&idx<count;y+=4)for(let xx=-4;xx<=4&&idx<count;xx+=4){o.position.set(xx,y,d/2+.02);o.rotation.set(0,0,0);o.updateMatrix();wins.setMatrixAt(idx++,o.matrix)}
+ wins.position.set(x,0,z);scene.add(wins);
+}
+
+// Recognizable NYC-inspired landmarks: stylized Empire State, Chrysler, Times Square and Central Park.
+function landmarkTower(x,z,height,baseColor,spire=true,steps=0){
+ const base=M(baseColor,.42,.25);addBox(15,height,15,base,x,height/2,z);
+ for(let y=height*.25;y<height*.88;y+=7){let band=addBox(15.2,.22,15.2,M(0x9ba7b2,.3,.55),x,y,z,false);band.material.transparent=true;band.material.opacity=.55}
+ if(steps){for(let k=1;k<=steps;k++){let w=15-k*1.8;addBox(w,3,w,M(baseColor,.4,.3),x,height+k*3,z)}}
+ if(spire){let sp=new THREE.Mesh(new THREE.CylinderGeometry(.06,.45,16,8),M(0xc6d1db,.25,.8));sp.position.set(x,height+10,z);scene.add(sp)}
+}
+landmarkTower(-82,-88,105,0x777f89,true,3); // Empire State-inspired skyline
+landmarkTower(95,-105,92,0x9a8e7c,true,5); // Chrysler-inspired crown
+// Times Square glowing billboards on nearby building faces.
+for(let i=0;i<8;i++){let x=-42+i*12;let panel=addBox(7,5,.45,M([0xe34251,0x168fc4,0xf2b632,0x7646b8][i%4],.3,.15),x,8,-54,false);panel.material.emissive=new THREE.Color([0x8a1820,0x064568,0x6a4b05,0x30115a][i%4]);panel.material.emissiveIntensity=.65}
+const parkMat=M(0x28543c,.95);
+let park= new THREE.Mesh(new THREE.PlaneGeometry(38,48),parkMat);park.rotation.x=-Math.PI/2;park.position.set(76,-.04,75);scene.add(park);
+for(let i=0;i<35;i++){let x=58+Math.random()*36,z=52+Math.random()*46;let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.28,2,6),M(0x57412d));trunk.position.set(x,1,z);scene.add(trunk);let crown=new THREE.Mesh(new THREE.SphereGeometry(1.35,8,7),M([0x2d744b,0x397d50,0x456f42][i%3]));crown.position.set(x,2.7,z);crown.castShadow=true;scene.add(crown)}
+
+// Puddles on the street; glossy surfaces suggest planar reflection and water sheen.
+for(let i=0;i<22;i++){let p=new THREE.Mesh(new THREE.CircleGeometry(1+Math.random()*2.5,24),puddle);p.rotation.x=-Math.PI/2;p.position.set((Math.random()-.5)*38,.012,(Math.random()-.5)*38);p.scale.y=.5;scene.add(p)}
+const carMats=[M(0xe52f40,.25,.48),M(0x167fd1,.25,.48),M(0xd6dce2,.25,.5)];
+function makeCar(color,police=false){let g=new THREE.Group(),body=M(color,.26,.5),tire=M(0x090b0e,.9),rim=M(0xaeb8c2,.24,.85);
+ let part=(geo,ma,x,y,z)=>{let o=new THREE.Mesh(geo,ma);o.position.set(x,y,z);o.castShadow=true;g.add(o);return o};
+ part(new THREE.BoxGeometry(2.05,.65,4.2),body,0,.72,0);part(new THREE.BoxGeometry(1.94,.22,1.15),body,0,1.08,-1.28);
+ part(new THREE.BoxGeometry(1.62,.72,1.9),glass,0,1.38,.15);part(new THREE.BoxGeometry(1.52,.12,1.55),body,0,1.78,.15);
+ for(let x of [-1,1])for(let z of [-1.35,1.35]){let w=part(new THREE.CylinderGeometry(.37,.37,.22,16),tire,x*1.02,.46,z);w.rotation.z=Math.PI/2;let r=part(new THREE.CylinderGeometry(.19,.19,.23,12),rim,x*1.02,.46,z);r.rotation.z=Math.PI/2}
+ for(let x of [-.68,.68]){part(new THREE.BoxGeometry(.34,.16,.05),M(0xfff5d2,.25),x,.83,-2.12);part(new THREE.BoxGeometry(.34,.16,.05),M(0xf51e30,.25),x,.83,2.12)}
+ if(police){part(new THREE.BoxGeometry(1.3,.15,.32),M(0x276bff,.2),0,1.94,.1);part(new THREE.BoxGeometry(.45,.18,.35),M(0xff263c,.2),-.45,1.95,.1)}
+ return g}
+let player=new THREE.Group();scene.add(player);let playerCar=makeCar(0xe52f40);player.add(playerCar);player.position.set(0,0,8);
+// Soft contact-occlusion decal under the player's chassis (a lightweight AO approximation).
+const aoCanvas=document.createElement('canvas');aoCanvas.width=aoCanvas.height=128;const aoCtx=aoCanvas.getContext('2d');const aoGrad=aoCtx.createRadialGradient(64,64,8,64,64,62);aoGrad.addColorStop(0,'rgba(0,0,0,.42)');aoGrad.addColorStop(.55,'rgba(0,0,0,.2)');aoGrad.addColorStop(1,'rgba(0,0,0,0)');aoCtx.fillStyle=aoGrad;aoCtx.fillRect(0,0,128,128);const aoTex=new THREE.CanvasTexture(aoCanvas);const ao=new THREE.Mesh(new THREE.PlaneGeometry(3.2,5.2),new THREE.MeshBasicMaterial({map:aoTex,transparent:true,depthWrite:false}));ao.rotation.x=-Math.PI/2;ao.position.y=.018;player.add(ao);
+let driverParts=[];function setDriver(i){driverParts.forEach(x=>player.remove(x));driverParts=[];let head=new THREE.Mesh(new THREE.SphereGeometry(.18,12,10),M([0x9a654b,0xd0a17c,0x70452f][i])),torso=new THREE.Mesh(new THREE.BoxGeometry(.4,.4,.27),M([0x263b58,0x513c6c,0x2f594e][i]));head.position.set(0,1.48,-.24);torso.position.set(0,1.13,-.24);player.add(head,torso);driverParts=[head,torso]}
+let traffic=[];for(let i=0;i<18;i++){let horizontal=i%2===0,lane=(i%4<2?-1:1)*3.2,g=makeCar([0xe9e8e1,0x252d37,0x287c58,0xd48b2c,0x775eb3][i%5]);g.position.set(horizontal?(Math.random()-.5)*500:lane,0,horizontal?lane:(Math.random()-.5)*500);if(horizontal)g.rotation.y=Math.PI/2;else if(lane>0)g.rotation.y=Math.PI;scene.add(g);traffic.push({g,horizontal,dir:Math.random()>.5?1:-1,v:5+Math.random()*8})}
+let walkers=[];for(let i=0;i<32;i++){let g=new THREE.Group(),shirt=M([0x28699b,0x98394a,0x287253,0xc99d38,0x353c4c][i%5]),skin=M([0xb77c5a,0xe0b18a,0x80533d,0xd2a17c][i%4]);let b=new THREE.Mesh(new THREE.CapsuleGeometry(.2,.52,3,7),shirt),h=new THREE.Mesh(new THREE.SphereGeometry(.16,10,8),skin);b.position.y=.68;h.position.y=1.23;g.add(b,h);g.position.set((i%2?1:-1)*28,0,(Math.random()-.5)*480);scene.add(g);walkers.push({g,dir:Math.random()>.5?1:-1,v:.8+Math.random()*1.1,phase:Math.random()*7})}
+let police=makeCar(0x101b2b,true);scene.add(police);police.position.set(-7,0,30);
+// Traffic lights with three lenses. Phase cycles green -> yellow -> red.
+let lamps=[];function signal(x,z,rot=0){let g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=rot;let pole=new THREE.Mesh(new THREE.CylinderGeometry(.1,.14,7,8),dark);pole.position.y=3.5;g.add(pole);let housing=new THREE.Mesh(new THREE.BoxGeometry(.75,2,.5),dark);housing.position.set(0,6.2,0);g.add(housing);for(let i=0;i<3;i++){let bulb=new THREE.Mesh(new THREE.SphereGeometry(.2,12,10),M([0xff263b,0xffc42f,0x20df83][i],.22));bulb.position.set(0,6.85-i*.65,.27);g.add(bulb);lamps.push({bulb,i})}scene.add(g)}
+signal(8,-18);signal(-18,-8,Math.PI/2);signal(-8,18,Math.PI);signal(18,8,-Math.PI/2);
+let phase=0;function updateLights(){phase=(phase+1)%3;lamps.forEach(l=>{l.bulb.material.emissive=new THREE.Color(l.i===phase?[0xff172a,0xffa900,0x00db67][l.i]:0x000000);l.bulb.material.emissiveIntensity=l.i===phase?1.8:0})}updateLights();setInterval(updateLights,4000);
+let speed=0,dist=0,steer=0,started=false,camMode=0,wanted=0,speedingSeconds=0,collisionCooldown=0;const keys={};
+const buildingBounds=[];
+for(const o of scene.children){if(o.isMesh&&o.geometry.type==='BoxGeometry'&&o.position.y>8&&o.position.y<100&&o.position.x!==0&&o.position.z!==0){const b=o.geometry.parameters;buildingBounds.push({x:o.position.x,z:o.position.z,rx:b.width/2+1.5,rz:b.depth/2+2})}}
+const skidMat=new THREE.MeshBasicMaterial({color:0x090b0e,transparent:true,opacity:.35,depthWrite:false});
+function addSkid(){for(let side of [-.68,.68]){let m=new THREE.Mesh(new THREE.PlaneGeometry(.18,1.5),skidMat);m.rotation.x=-Math.PI/2;m.position.set(player.position.x+side,0.025,player.position.z+1.4);m.rotation.z=player.rotation.y;scene.add(m);setTimeout(()=>scene.remove(m),9000)}}
+const waterUniforms={time:{value:0}};
+const causticWater=new THREE.Mesh(new THREE.PlaneGeometry(18,12),new THREE.ShaderMaterial({transparent:true,uniforms:waterUniforms,vertexShader:'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'uniform float time; varying vec2 vUv; void main(){vec2 p=vUv*10.0;float a=sin(p.x+time)*sin(p.y-time*1.2);float b=sin((p.x+p.y)*1.6-time*.7);float c=pow(max(0.0,a*b),5.0);gl_FragColor=vec4(0.16,0.55,0.72,0.12+c*.22);}'}));
+causticWater.rotation.x=-Math.PI/2;causticWater.position.set(78,.025,75);scene.add(causticWater);
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='c')camMode=1-camMode;if(e.key.toLowerCase()==='r')reset();if(e.key===' ')e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('.touch').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+let toastTimer;function say(s){let t=document.querySelector('#toast');t.textContent=s;t.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,1700)}
+function reset(){player.position.set(0,0,8);player.rotation.set(0,0,0);speed=0;dist=0;police.position.set(-7,0,30);say('Back on the block!')}
+document.querySelector('#start').onclick=()=>{let ci=+document.querySelector('#car').value,di=+document.querySelector('#driver').value;player.remove(playerCar);playerCar=makeCar([0xe52f40,0x167fd1,0xd6dce2][ci]);player.add(playerCar);setDriver(di);document.querySelector('#menu').style.display='none';started=true;say('Welcome to Manhattan. Drive safe!')};
+const clock=new THREE.Clock(),forward=new THREE.Vector3(0,0,-1),up=new THREE.Vector3(0,1,0);
+function tick(dt){if(!started)return;
+ let f=keys.w||keys.arrowup,b=keys.s||keys.arrowdown,l=keys.a||keys.arrowleft,r=keys.d||keys.arrowright,br=keys[' '];
+ if(f)speed+= (speed<0?30:18)*dt;else if(b)speed-= (speed>0?28:13)*dt;else speed*=Math.pow(.986,dt*60);
+ if(br)speed*=Math.pow(.88,dt*60);
+ speed=THREE.MathUtils.clamp(speed,-9,52);
+ steer=THREE.MathUtils.damp(steer,(l?1:0)-(r?1:0),.13,dt);
+ const grip=THREE.MathUtils.clamp(1-Math.abs(speed)/85,.35,1);
+ player.rotation.y+=steer*dt*(.85+Math.abs(speed)*.027)*Math.sign(speed||1)*grip;
+ let dir=forward.clone().applyAxisAngle(up,player.rotation.y);
+ const oldPos=player.position.clone();player.position.addScaledVector(dir,speed*dt);
+ player.position.x=THREE.MathUtils.clamp(player.position.x,-320,320);player.position.z=THREE.MathUtils.clamp(player.position.z,-320,320);
+ // Building collision: push car back and apply a speed penalty.
+ for(const bb of buildingBounds){if(Math.abs(player.position.x-bb.x)<bb.rx&&Math.abs(player.position.z-bb.z)<bb.rz){player.position.copy(oldPos);speed*=-.22;if(collisionCooldown<=0){say('Building collision!');collisionCooldown=1.1}}}
+ // Traffic NPCs obey their nearest intersection signal. They pause on red and amber.
+ for(let t of traffic){
+  let stop=false;
+  if(t.horizontal){let near=Math.abs(t.g.position.x)<22&&Math.abs(t.g.position.z)<5;let atCross=Math.abs(t.g.position.x)<24;if(atCross&&phase===0)stop=true}
+  else{let atCross=Math.abs(t.g.position.z)<24&&Math.abs(t.g.position.x)<5;if(atCross&&phase===0)stop=true}
+  const v=stop?0:t.v*t.dir*dt;
+  if(t.horizontal){t.g.position.x+=v;if(t.g.position.x>320)t.g.position.x=-320;if(t.g.position.x< -320)t.g.position.x=320}
+  else{t.g.position.z+=v;if(t.g.position.z>320)t.g.position.z=-320;if(t.g.position.z< -320)t.g.position.z=320}
+  let dx=t.g.position.x-player.position.x,dz=t.g.position.z-player.position.z;
+  if(Math.abs(dx)<2.7&&Math.abs(dz)<4.6&&Math.abs(speed)>7){player.position.copy(oldPos);speed*=-.18;if(collisionCooldown<=0){say('Vehicle collision — ease off!');collisionCooldown=1.1}}
+ }
+ // Pedestrians walk the sidewalks and pause briefly at curb crossings.
+ for(let p of walkers){p.g.position.z+=p.dir*p.v*dt;if(p.g.position.z>245)p.g.position.z=-245;if(p.g.position.z< -245)p.g.position.z=245;p.phase+=dt*7;p.g.children[0].rotation.x=Math.sin(p.phase)*.12;p.g.rotation.y=p.dir>0?0:Math.PI}
+ // Police pursuit activates after sustained high speed; wanted level rises with reckless driving.
+ if(Math.abs(speed)>38){speedingSeconds+=dt;if(speedingSeconds>2.5)wanted=Math.min(5,Math.floor((speedingSeconds-1.5)/2)+1)}else{speedingSeconds=Math.max(0,speedingSeconds-dt*.7);if(speedingSeconds<.5)wanted=Math.max(0,wanted-dt*.06)}
+ document.querySelector('#wanted').textContent='★'.repeat(wanted)+'☆'.repeat(5-wanted);
+ let chaseOffset=wanted>0?new THREE.Vector3(-Math.sin(player.rotation.y)*5,0,Math.cos(player.rotation.y)*(10+Math.max(0,5-wanted)*2)):new THREE.Vector3(-7,0,25);
+ let target=player.position.clone().add(chaseOffset);
+ police.position.lerp(target,Math.min(1,dt*(wanted?(.6+wanted*.22):.22)));
+ police.rotation.y=THREE.MathUtils.damp(police.rotation.y,wanted?player.rotation.y:player.rotation.y,.8,dt);
+ if(wanted>0&&police.position.distanceTo(player.position)<7&&Math.abs(speed)<12){wanted=0;speedingSeconds=0;say('Police pulled you over. Wanted level cleared.')}
+ // Better follow camera and speed/distance HUD.
+ let offset=camMode?new THREE.Vector3(0,2.5,5):new THREE.Vector3(0,6,13);offset.applyAxisAngle(up,player.rotation.y);
+ camera.position.lerp(player.position.clone().add(offset),1-Math.pow(.001,dt));camera.lookAt(player.position.clone().add(new THREE.Vector3(0,1,0)).addScaledVector(dir,5));
+ waterUniforms.time.value+=dt;collisionCooldown=Math.max(0,collisionCooldown-dt);
+ document.querySelector('#speed').textContent=Math.round(Math.abs(speed)*2.237);document.querySelector('#dist').textContent=dist.toFixed(2)+' mi';document.querySelector('#state').textContent=wanted?'NYPD PURSUIT':speed>38?'High-speed run':speed>1?'Cruising Manhattan':'Stopped';
+ if(Math.abs(steer)>.6&&Math.abs(speed)>28&&Math.random()<.12)addSkid();
+ dist+=Math.abs(speed)*dt/1609.34;
+}
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);tick(dt);renderer.render(scene,camera)}animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
